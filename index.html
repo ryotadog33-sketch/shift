@@ -1130,7 +1130,7 @@ const jobMe = () => S.isOwner ? 'owner' : S.me;
 const jobWhoName = id => id === 'owner' ? '店長' : buyName(id) + 'さん';
 // 店長あての分と買い物は、終わる（買う）まで今日以降の一覧に残す
 const jobKeep = j => j.staffId === 'owner' || j.kind === 'buy';
-const jobsOn = day => Object.entries(S.job).filter(([, j]) => j && j.store === S.store && (j.day === day || (jobKeep(j) && j.day < day && day >= dayStr(0))))
+const jobsOn = day => Object.entries(S.job).filter(([, j]) => j && (j.store === S.store || (!S.isOwner && !!S.me && j.staffId === S.me)) && (j.day === day || (jobKeep(j) && j.day < day && day >= dayStr(0))))
   .map(([id, j]) => ({id, ...j})).sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || a.at - b.at);
 // タブの数字：今日、自分に割り振られている分
 const jobList = () => jobMe() ? jobsOn(dayStr(0)).filter(j => j.staffId === jobMe()) : [];
@@ -1154,14 +1154,16 @@ function jobBoard(day){
       ${by[sid].map(j => { const ask = S.confirmDel === 'job' + j.id, cancel = S.isOwner || (!!S.me && j.by === S.me);
         const btn = mine ? `<button class="btn primary" data-act="jobdone" data-id="${esc(j.id)}">${j.kind === 'buy' && sid === 'owner' ? '買った' : '終わった'}</button>`
           : cancel ? `<button class="btn small ${ask ? 'danger' : ''}" data-act="jobcancel" data-id="${esc(j.id)}">${ask ? 'もう一度押すと取り消し' : '取り消す'}</button>` : '';
-        const from = [j.by && j.by !== 'owner' && j.by !== sid ? esc(jobWhoName(j.by)) + 'から' : '', j.day < day ? ymd(j.day) + 'に頼まれた分' : ''].filter(Boolean).join('・');
+        const from = [j.store !== S.store ? '<b style="color:#c0392b">' + esc(stName(j.store)) + 'で（ヘルプ）</b>' : '', j.by && j.by !== 'owner' && j.by !== sid ? esc(jobWhoName(j.by)) + 'から' : '', j.day < day ? ymd(j.day) + 'に頼まれた分' : ''].filter(Boolean).join('・');
         return `<div class="li buyrow"><div class="grow">${jobTag(j.kind)}${mine ? `<b style="font-size:17px">${esc(j.text)}</b>` : esc(j.text)}${from ? `<div class="muted num">${from}</div>` : ''}</div>${btn}</div>`; }).join('')}
     </div>`; }).join('');
 }
+// その日に他の店からヘルプに来る人（名前のあとに元の店）
+const jobHelpers = day => [...new Map(helpIn(day.slice(0, 7), day.slice(8)).map(([id, , src]) => [id, {id, name:(S.staff[id]?.name || '') + '（' + stName(src) + 'からヘルプ）'}])).values()];
 // 割り振る欄。店長はTODOタブ、従業員は「やること」タブ（名前を選んでから）
 function jobForm(){
   const d = S.jobDraft, staff = staffList(), day = jobDay();
-  const people = [{id:'owner', name:'店長'}, ...staff];
+  const people = [{id:'owner', name:'店長'}, ...staff, ...jobHelpers(day)];
   d.who = d.who.filter(id => people.some(s => s.id === id));
   const chips = people.map(s => `<button class="chip ${d.who.includes(s.id) ? 'on' : ''}" data-act="jobwho" data-id="${esc(s.id)}" aria-pressed="${d.who.includes(s.id)}" style="padding:7px 14px;font-size:14px">${esc(s.name)}</button>`).join('');
   const [, kname, kcolor] = jobKind(d.kind);
