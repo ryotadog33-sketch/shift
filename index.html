@@ -383,9 +383,10 @@ const store = {
 };
 /* 同じドキュメントへの連続書き込みは1つにまとめ、順番に送る */
 const pending = {};
+let wseq = 0;
 function queueWrite(path, data, delay = 600){
   const p = pending[path] || (pending[path] = {});
-  p.data = data; clearTimeout(p.timer); p.timer = setTimeout(() => flush(path), delay);
+  p.data = data; p.seq = ++wseq; clearTimeout(p.timer); p.timer = setTimeout(() => flush(path), delay);
 }
 async function flush(path){
   const p = pending[path]; if(p.running){ p.again = true; return; }
@@ -397,33 +398,59 @@ async function flush(path){
 }
 const isPending = path => !!(pending[path] && (pending[path].data || pending[path].running));
 const anyPending = () => Object.keys(pending).some(isPending);
+// 読み込みを始めたあとに変えたもの（まだ送っていない分・送り終わった分）は、届いた内容で上書きしない
+const keepLocal = (path, since) => isPending(path) || (pending[path]?.seq || 0) > since;
+// 前回の内容を出している間（最新を読み込む前）は、シフト・設定など丸ごと上書きする保存を止める
+function waitFresh(){
+  if(!S.stale) return false;
+  toast('最新の内容を読み込み中です。少し待ってからもう一度お試しください');
+  refresh();
+  return true;
+}
 
 /* ---------- 読み込み ---------- */
 let loading = null;
+// 届いた内容を画面のデータにする（起動時の「前回の内容」にも使う）
+function applyLoad(d, since){
+  if(S.key && !d.isOwner){ S.key = ''; LS.del('sb.key'); toast('店長の合言葉が違います。従業員用の画面で開きます'); }
+  S.isOwner = !!d.isOwner;
+  S.staff = d.staff || {};
+  S.avail = d.avail || {};
+  S.buy = d.buy || {};
+  S.items = d.items || {};
+  S.leave = d.leave || {};
+  S.clean = d.clean || {};
+  S.praise = d.praise || {};
+  S.todo = d.todo || {};
+  S.job = {...(d.job || {})};
+  for(const id of Object.keys(goneJob)){ if(goneJob[id] > since) delete S.job[id]; else delete goneJob[id]; }
+  const sh = {...(d.shifts || {})};
+  for(const m of Object.keys(S.shifts)) if(keepLocal('shifts/' + m, since)) sh[m] = S.shifts[m];
+  S.shifts = sh;
+  if(!keepLocal('settings/main', since)) S.settings = d.settings ? {...DEFAULT_SETTINGS, ...d.settings} : null;
+  if((S.isOwner || S.settings) && !stores().some(x => x.id === S.store)){ S.store = stores()[0].id; LS.set('sb.store', S.store); }
+  if(S.me && (!S.staff[S.me] || (S.staff[S.me].store || 'a') !== S.store)){ S.me = ''; LS.set('sb.me', ''); }
+  S.mode = 'ready';
+}
+// 前回読み込んだ内容を端末に残し、次に開いたときすぐ出す（その間に裏で最新を読み込む）
+const snapTag = () => (S.key ? 'o' : 'p:' + S.store + ':' + (S.me || ''));
+function saveSnap(d){ try{ localStorage.setItem('sb.snap', JSON.stringify({tag:snapTag(), at:Date.now(), d})); }catch{ LS.del('sb.snap'); } }
+function loadSnap(){
+  const x = LS.get('sb.snap', null);
+  if(!x || x.tag !== snapTag() || !x.d || Date.now() - x.at > 14 * 864e5) return false;
+  applyLoad(x.d, wseq); S.stale = true;
+  return true;
+}
 function refresh(){
   if(loading) return loading;
   $('#refreshBtn').classList.add('spin');
   loading = (async () => {
     try{
+      const since = wseq;
       const d = await api('load', {staffId:S.me || '', store:S.store});
-      if(S.key && !d.isOwner){ S.key = ''; LS.del('sb.key'); toast('店長の合言葉が違います。従業員用の画面で開きます'); }
-      S.isOwner = !!d.isOwner;
-      S.staff = d.staff || {};
-      S.avail = d.avail || {};
-      S.buy = d.buy || {};
-      S.items = d.items || {};
-      S.leave = d.leave || {};
-      S.clean = d.clean || {};
-      S.praise = d.praise || {};
-      S.todo = d.todo || {};
-      S.job = d.job || {};
-      const sh = {...(d.shifts || {})};
-      for(const m of Object.keys(S.shifts)) if(isPending('shifts/' + m)) sh[m] = S.shifts[m];
-      S.shifts = sh;
-      if(!isPending('settings/main')) S.settings = d.settings ? {...DEFAULT_SETTINGS, ...d.settings} : null;
-      if((S.isOwner || S.settings) && !stores().some(x => x.id === S.store)){ S.store = stores()[0].id; LS.set('sb.store', S.store); }
-      if(S.me && (!S.staff[S.me] || (S.staff[S.me].store || 'a') !== S.store)){ S.me = ''; LS.set('sb.me', ''); }
-      S.mode = 'ready'; S.err = '';
+      applyLoad(d, since);
+      S.stale = false; S.err = '';
+      saveSnap(d);
     }catch(e){
       S.err = e && e.code === 'offline' ? '通信できません。表示は前回読み込んだ内容です' : saveErr(e);
       if(S.mode === 'loading') S.mode = 'error';
@@ -486,6 +513,7 @@ function availRange(e){
 /* ---------- シフト：days[日][従業員ID] = {s:開始, e:終了, r:持ち場} ---------- */
 function getShift(m, st = S.store){ return S.shifts[shKey(m, st)] || { month:m, days:{}, published:false }; }
 function editShift(m, fn, st = S.store){
+  if(waitFresh()) return;
   const s = JSON.parse(JSON.stringify(getShift(m, st)));
   s.days = s.days || {};
   fn(s); s.updatedAt = Date.now();
@@ -1258,11 +1286,14 @@ async function delJobHist(text){
   catch(e){ S.items[key] = old; render(); toast(saveErr(e)); }
 }
 // done：本人が「終わった」。false は店長や書いた人の「取り消す」
+// 押したらすぐ消してお知らせを出し、送るのは裏で。送り終わる前に届いた古い読み込みでは、消した分を出し直さない
+const goneJob = {};
 async function doneJob(id, done){
   const j = S.job[id]; if(!j) return;
-  delete S.job[id]; render();
-  try{ await api('doneJob', {id, staffId:S.isOwner ? '' : S.me}); toast(done ? 'おつかれさまでした！' : '取り消しました'); }
-  catch(e){ S.job[id] = j; render(); toast(saveErr(e)); }
+  delete S.job[id]; goneJob[id] = Infinity; render();
+  toast(done ? 'おつかれさまでした！' : '取り消しました');
+  try{ await api('doneJob', {id, staffId:S.isOwner ? '' : S.me}); goneJob[id] = ++wseq; }
+  catch(e){ delete goneJob[id]; S.job[id] = j; render(); toast(saveErr(e)); }
 }
 
 /* ---------- 有給の届け出：従業員が届け、店長が確認したら消す ---------- */
@@ -1870,7 +1901,7 @@ document.addEventListener('click', async ev => {
     [e[i], e[j]] = [e[j], e[i]]; render();
   }
   else if(a === 'cdel'){ S.cleanEdit.splice(Number(b.dataset.i), 1); render(); }
-  else if(a === 'csave') saveCleanList();
+  else if(a === 'csave'){ if(!waitFresh()) saveCleanList(); }
   else if(a === 'refpick') pickPhoto('ref', b.dataset.id);
   else if(a === 'refdel'){
     const id = b.dataset.id;
@@ -1891,6 +1922,7 @@ document.addEventListener('click', async ev => {
     render(); setTimeout(() => $('#newStaff')?.focus(), 0);
   }
   else if(a === 'delstaff'){
+    if(waitFresh()) return;
     const id = b.dataset.id;
     if(!confirmTwice(id)) return;
     const sd = {...S.staff[id], active:false}; S.staff[id] = sd; render();
@@ -1921,7 +1953,7 @@ document.addEventListener('click', async ev => {
   }
   else if(a === 'logout'){
     if(!confirmTwice('logout')) return;
-    S.key = ''; LS.del('sb.key'); S.isOwner = false; S.tab = 'req'; render(); refresh();
+    S.key = ''; LS.del('sb.key'); LS.del('sb.snap'); S.isOwner = false; S.tab = 'req'; render(); refresh();
   }
 });
 function switchStore(id){
@@ -1929,7 +1961,7 @@ function switchStore(id){
   if(S.me && (S.staff[S.me]?.store || 'a') !== id){ S.me = ''; LS.set('sb.me', ''); }
   S.draftKey = ''; S.dirty = false; S.leaveDraft.who = ''; S.cleanEdit = null;
 }
-function saveSettings(st){ S.settings = st; queueWrite('settings/main', st, 300); render(); }
+function saveSettings(st){ if(waitFresh()){ render(); return; } S.settings = st; queueWrite('settings/main', st, 300); render(); }
 
 document.addEventListener('change', ev => {
   const t = ev.target;
@@ -1941,7 +1973,7 @@ document.addEventListener('change', ev => {
     t.blur(); render();
   }
   else if(t.id === 'showNg'){ S.showNg = t.checked; t.blur(); render(); }
-  else if(t.dataset.set){ const st = structuredClone(settings()); st[t.dataset.set] = t.value.trim().slice(0, 60); S.settings = st; queueWrite('settings/main', st, 300); }
+  else if(t.dataset.set){ if(waitFresh()){ render(); return; } const st = structuredClone(settings()); st[t.dataset.set] = t.value.trim().slice(0, 60); S.settings = st; queueWrite('settings/main', st, 300); }
   else if(t.dataset.hours){
     const st = structuredClone(settings()); st[t.dataset.hours] = Number(t.value);
     if(st.close <= st.open){ toast('終わりの時間を、始まりより後にしてください'); render(); return; }
@@ -2013,6 +2045,7 @@ setInterval(() => { if(quiet()) refresh(); }, 60000);
     history.replaceState(null, '', location.pathname + (p.get('s') ? '?s=' + encodeURIComponent(p.get('s')) : ''));
   }
   if(!API_URL){ S.mode = 'error'; S.err = saveErr({code:'no_api'}); render(); return; }
+  loadSnap();
   render(); refresh();
   if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
