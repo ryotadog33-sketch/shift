@@ -91,6 +91,10 @@ main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px;
 .tenck{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:48px;font-size:11px;color:var(--muted);background:none;border:0;padding:0;cursor:pointer}
 .tenck .ck{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
 .tenrow.given{opacity:.45}
+.tenpc{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.tenpc span{border:1px solid var(--line);border-radius:8px;padding:4px 9px;font-weight:700;white-space:nowrap}
+.tenpc span b{font-size:1.15em;margin-left:3px}
+.tenset{font-size:13px;margin:3px 0;padding:3px 8px;border-left:3px solid var(--line);line-height:1.5}
 .cleanrow .done{color:var(--ok);font-weight:700}
 .cleanrow .btns{display:flex;gap:6px;flex:none}
 .cedit{display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -267,6 +271,19 @@ table.mx{border-collapse:separate;border-spacing:0;font-size:12px;font-variant-n
   #print .ck{display:inline-block;width:1em;height:1em;border:.8pt solid #000;vertical-align:-.15em;margin-right:1mm;background:#fff}
   #print .t{font-weight:700} #print .r{font-size:.85em} #print .hp{font-style:italic} #print .nw{white-space:nowrap}
   #print tr.total td{background:#f3f3f3;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* 大晦日の天ぷら予約 受け渡し表（A4横・1枚に10件、足りない分は次の紙。最後に電話・店頭予約を書く空欄） */
+  #print .tpage{break-after:page;page-break-after:always} #print .tpage:last-child{break-after:auto;page-break-after:auto}
+  #print.pdf .tpage{width:281mm;height:194mm;overflow:hidden;background:#fff}
+  #print .tsum{font-size:10pt;margin:0 0 2mm;line-height:1.4}
+  #print .tenp{font-size:10.5pt}
+  #print .tenp tbody tr{height:12.4mm}
+  #print .tenp td{text-align:left;padding:.6mm 1.5mm;vertical-align:middle;line-height:1.25}
+  #print .tenp td.c{text-align:center}
+  #print .tenp .tm{font-size:15pt;font-weight:800;text-align:center}
+  #print .tenp .ck{width:6mm;height:6mm;margin:0;border-radius:1mm}
+  #print .tenp .mt{font-size:9.5pt}
+  #print .tenp .done{font-weight:700;font-size:9pt}
+  #print .tenp .set{font-size:9pt;font-weight:400}
 </style>
 <script src="config.js"></script>
 </head>
@@ -1251,6 +1268,26 @@ function viewJob(){
   ${S.me ? jobForm() : ''}
   ${jobBoardCard()}`;
 }
+// 盛り合わせの中身（予約ページと同じ。小杉は げそ天→イカ天、かぼちゃ天→さつまいも天）
+const TEN_SET = {
+  '高岡': {'盛り合わせ 松':'海老天3,とり天3,野菜かき揚げ2,イカ天1,げそ天1,なす天1,かぼちゃ天1,さつまいも天1,舞茸天1,れんこん天1',
+          '盛り合わせ 竹':'海老天2,とり天2,野菜かき揚げ1,イカ天1,なす天1,かぼちゃ天1,さつまいも天1,舞茸天1',
+          '盛り合わせ 梅':'海老天1,とり天1,野菜かき揚げ1,なす天1,かぼちゃ天1,さつまいも天1', '海老天5個盛り':'海老天5'},
+  '小杉': {'盛り合わせ 松':'海老天3,とり天3,野菜かき揚げ2,イカ天2,なす天1,さつまいも天2,舞茸天1,れんこん天1',
+          '盛り合わせ 竹':'海老天2,とり天2,野菜かき揚げ1,イカ天1,なす天1,さつまいも天2,舞茸天1',
+          '盛り合わせ 梅':'海老天1,とり天1,野菜かき揚げ1,なす天1,さつまいも天2', '海老天5個盛り':'海老天5'}
+};
+const TEN_ORDER = ['海老天', 'とり天', '野菜かき揚げ', 'イカ天', 'げそ天', 'なす天', 'かぼちゃ天', 'さつまいも天', '舞茸天', 'れんこん天'];
+const tenParts = (name, k) => { const t = (TEN_SET[k] || {})[name]; return t ? t.split(',').map(x => { const m = x.match(/^(.+?)(\d+)$/); return [m[1], Number(m[2])]; }) : null; };
+const tenRank = n => n === '自慢のかけだし' ? 999 : (TEN_ORDER.includes(n) ? TEN_ORDER.indexOf(n) : 50);
+// 注文をばらして、天ぷらごとの数にする（盛り合わせも中身に分ける）
+function tenPieces(orders, k){
+  const m = {};
+  orders.forEach(o => (o.items || []).forEach(([n, c]) => (tenParts(n, k) || [[n, 1]]).forEach(([a, b]) => { m[a] = (m[a] || 0) + b * Number(c); })));
+  return Object.entries(m).sort((x, y) => tenRank(x[0]) - tenRank(y[0]));
+}
+// 1件の注文の中の盛り合わせを「松×2 → 海老天6・とり天6…」に
+const tenSetLines = (o, k) => (o.items || []).filter(([n]) => tenParts(n, k) && n !== '海老天5個盛り').map(([n, c]) => [n.replace('盛り合わせ ', '') + '×' + c, tenParts(n, k).map(([a, b]) => a + (b * c > 1 ? b * c : '')).join('・')]);
 // 大晦日の天ぷら予約（予約ページから入った分。今の店の分だけ、受取時間の順）
 // 作ったら「作った」、お客さんに渡したら「渡した」を押す（もう一度押すと外れる）。渡した分は下に回して薄くする
 function tenCard(){
@@ -1259,16 +1296,18 @@ function tenCard(){
   if(!k) return '';
   const all = S.ten.filter(o => String(o.store).includes(k));
   const list = [...all].sort((a, b) => (!!a.given - !!b.given) || String(a.time).localeCompare(String(b.time)) || a.no - b.no);
-  const sum = {}, left = {};
-  all.forEach(o => (o.items || []).forEach(([n, c]) => { sum[n] = (sum[n] || 0) + Number(c); if(!o.made) left[n] = (left[n] || 0) + Number(c); }));
+  const sum = {};
+  all.forEach(o => (o.items || []).forEach(([n, c]) => { sum[n] = (sum[n] || 0) + Number(c); }));
   const yen = n => Number(n).toLocaleString('ja-JP') + '円';
   const items = m => Object.entries(m).map(([n, c]) => esc(n) + ' ×' + c).join('　');
+  const chips = list => `<div class="tenpc num">${list.map(([n, c]) => `<span>${esc(n)}<b>${c}</b></span>`).join('')}</div>`;
   const made = all.filter(o => o.made).length, given = all.filter(o => o.given).length;
   const ck = (o, f, label) => `<button class="tenck" data-act="tenck" data-no="${o.no}" data-f="${f}" aria-pressed="${!!o[f]}" aria-label="No.${o.no} ${label}"><span class="ck ${o[f] ? 'on' : ''}">✓</span>${label}${o[f] ? `<span class="num">${esc(o[f])}</span>` : ''}</button>`;
   const rows = list.map(o => `<div class="tenrow${o.given ? ' given' : ''}">
       <div class="tm num">${esc(o.time)}</div>
       <div class="grow"><b>${esc(o.name)} 様</b>　<span class="muted num">No.${String(o.no).padStart(3, '0')}・${esc(o.method)}</span>
         <div class="its">${(o.items || []).map(([n, c]) => esc(n) + ' ×' + c).join('　')}</div>
+        ${tenSetLines(o, k).map(([a, b]) => `<div class="tenset num"><b>${esc(a)}</b> → ${esc(b)}</div>`).join('')}
         <div class="muted num">${yen(o.total)}${o.coupon ? '　🎁かけ小無料券を渡す' : ''}　☎ ${esc(o.tel)}</div>
         ${o.memo ? `<div class="muted">ご要望：${esc(o.memo)}</div>` : ''}</div>
       <div class="cks">${ck(o, 'made', '作った')}${ck(o, 'given', '渡した')}</div></div>`).join('');
@@ -1277,10 +1316,62 @@ function tenCard(){
     <div class="row between"><h2>大晦日 天ぷら予約</h2><span class="pill short num">${all.length}件</span></div>
     <p class="muted">12/31（木）お受け取りの、予約ページから入った分です（入ってから数分で出ます）。電話・店頭の予約は入っていません。作ったら「作った」、渡したら「渡した」を押してください（もう一度押すと外れます）。</p>
     ${all.length ? `<div class="tenprog num"><span class="${made === all.length ? 'ok' : ''}">作った ${made}／${all.length}</span><span class="${given === all.length ? 'ok' : ''}">渡した ${given}／${all.length}</span></div>
-    <p><b>合計</b>　${items(sum)}</p>
-    ${made && made < all.length ? `<p><b>まだ作っていない分</b>　${items(left)}</p>` : ''}
+    <p><b>ご注文の合計</b>　${items(sum)}</p>
+    <p style="margin-bottom:0"><b>${made ? 'まだ作っていない分' : '作る天ぷらの数'}</b>　<span class="muted">盛り合わせも中身に分けた数</span></p>
+    ${made < all.length ? chips(tenPieces(all.filter(o => !o.made), k)) : '<p class="muted">全部作りました。</p>'}
     <details ${open ? 'open' : ''} ontoggle="S.tenOpen = this.open"><summary>予約の一覧（受取時間の順・渡した分は下）</summary><div class="list">${rows}</div></details>` : '<p class="muted">まだ予約はありません。</p>'}
+    <button class="btn block" data-act="tenprint" style="margin-top:10px">${isPhone() ? '受け渡し表をPDFにする（A4横・印刷用）' : '受け渡し表を印刷（A4横）'}</button>
+    <p class="muted">今の予約を受取時間の順に並べた表です。最後の紙に、電話・店頭の予約を書き足す空欄が付きます。</p>
   </section>`;
+}
+// 印刷用の受け渡し表：紙ごとの中身（1枚10件（盛り合わせの中身で行が伸びる分の余白）。最後の紙は空欄で埋める。空欄が3行より少なければもう1枚）
+const TEN_PER = 10;
+function tenPages(){
+  const nm = storeName(curStore()), k = ['高岡', '小杉'].find(x => nm.includes(x));
+  const all = (S.ten || []).filter(o => k && String(o.store).includes(k)).sort((a, b) => String(a.time).localeCompare(String(b.time)) || a.no - b.no);
+  const sum = {};
+  all.forEach(o => (o.items || []).forEach(([n, c]) => { sum[n] = (sum[n] || 0) + Number(c); }));
+  const yen = n => Number(n).toLocaleString('ja-JP') + '円';
+  const box = v => v ? `<span class="done">✓${esc(v)}</span>` : '<span class="ck"></span>';
+  const rows = all.map(o => `<tr><td class="tm num">${esc(o.time)}</td><td class="c num">${String(o.no).padStart(3, '0')}</td>
+    <td><b>${esc(o.name)} 様</b><br><span class="r num">☎ ${esc(o.tel)}</span></td>
+    <td><b>${(o.items || []).map(([n, c]) => esc(n) + '×' + c).join('　')}</b>${tenSetLines(o, k).map(([a, b]) => `<br><span class="set">${esc(a)}→${esc(b)}</span>`).join('')}${o.memo ? `<br><span class="r">ご要望：${esc(o.memo)}</span>` : ''}</td>
+    <td class="c mt">${esc(o.method)}</td><td class="c num">${yen(o.total)}${o.coupon ? '<br><b class="r">🎁かけ小券</b>' : ''}</td>
+    <td class="c">${box(o.made)}</td><td class="c">${box(o.given)}</td></tr>`);
+  const blank = '<tr><td></td><td></td><td></td><td></td><td></td><td></td><td class="c"><span class="ck"></span></td><td class="c"><span class="ck"></span></td></tr>';
+  let free = (TEN_PER - rows.length % TEN_PER) % TEN_PER;
+  if(free < 3) free += TEN_PER;
+  for(let i = 0; i < free; i++) rows.push(blank);
+  const pages = [], n = Math.ceil(rows.length / TEN_PER), d = new Date();
+  const when = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const head = '<colgroup><col style="width:20mm"><col style="width:11mm"><col style="width:40mm"><col><col style="width:30mm"><col style="width:23mm"><col style="width:16mm"><col style="width:16mm"></colgroup><thead><tr><th>受取</th><th>No.</th><th>お名前・電話</th><th>中身</th><th>受取方法</th><th>金額</th><th>作った</th><th>渡した</th></tr></thead>';
+  for(let i = 0; i < n; i++) pages.push(`<div class="tpage"><div class="ph"><h1>大晦日 天ぷら予約 受け渡し表（${esc(nm)}）</h1><span class="pm">12/31（木）お受け取り　ネット予約 ${all.length}件　${when} 印刷　${i + 1}／${n}枚目</span></div>
+    ${i === 0 && all.length ? `<p class="tsum"><b>ご注文の合計</b>　${Object.entries(sum).map(([k2, c]) => esc(k2) + '×' + c).join('　')}<br><b>作る天ぷらの数（盛り合わせも分けた数）</b>　${tenPieces(all, k).map(([k2, c]) => esc(k2) + ' <b>' + c + '</b>').join('　')}</p>` : ''}
+    ${i === n - 1 ? '<p class="tsum">空欄には、電話・店頭で受けた予約を書いてください。</p>' : ''}
+    <table class="tenp">${head}<tbody>${rows.slice(i * TEN_PER, (i + 1) * TEN_PER).join('')}</tbody></table></div>`);
+  return pages;
+}
+async function tenPrint(){
+  const box = $('#print');
+  if(!isPhone()){ box.innerHTML = tenPages().join(''); window.print(); return; }
+  if(S.sending) return;
+  S.sending = true; toast('PDFを作っています…');
+  try{
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    box.innerHTML = tenPages().join(''); box.classList.add('pdf');
+    const pdf = new jspdf.jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
+    const pages = [...box.querySelectorAll('.tpage')];
+    for(let i = 0; i < pages.length; i++){
+      const cv = await html2canvas(pages[i], {scale:3, backgroundColor:'#fff', windowWidth:1200, logging:false});
+      if(i) pdf.addPage('a4', 'landscape');
+      pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 8, 8, 281, 194);
+    }
+    S.pdf = new File([pdf.output('blob')], `天ぷら予約_受け渡し表_${storeName(curStore())}.pdf`, {type:'application/pdf'});
+    openSheet(`<h2>PDFができました</h2><p class="muted">「共有・印刷」を押して、出てきたメニューの「プリント」を選んでください。A4横のまま印刷されます。</p>
+      <button class="btn primary block" data-act="pdfshare">共有・印刷</button>`);
+  }catch(e){ toast(e.message === 'load' ? 'PDFを作れませんでした。電波の良いところでもう一度押してください' : 'PDFを作れませんでした'); }
+  box.classList.remove('pdf'); S.sending = false;
 }
 const tenPend = {};
 function tenApply(){ (S.ten || []).forEach(o => ['made', 'given'].forEach(f => { const p = tenPend[o.no + ':' + f]; if(p) o[f] = p.v; })); }
@@ -1901,6 +1992,7 @@ document.addEventListener('click', async ev => {
   else if(a === 'jobday'){ S.jobDay = b.dataset.d; render(); }
   else if(a === 'jobdone') doneJob(b.dataset.id, true);
   else if(a === 'tenck') tenCheck(Number(b.dataset.no), b.dataset.f);
+  else if(a === 'tenprint') tenPrint();
   else if(a === 'jobcancel'){ if(confirmTwice('job' + b.dataset.id)) doneJob(b.dataset.id, false); }
   else if(a === 'prsend') sendPraise();
   else if(a === 'predit'){ S.prDraft = {to:S.praise.sent?.to || '', text:S.praise.sent?.text || '', edit:true}; render(); }
