@@ -81,6 +81,16 @@ main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px;
 .ck{flex:none;width:38px;height:38px;border-radius:10px;border:2px solid var(--line-strong);background:var(--surface);color:transparent;font-size:20px;font-weight:700;line-height:1}
 .ck.on{background:var(--ok);border-color:var(--ok);color:#fff}
 .ck:disabled{opacity:.55}
+/* 大晦日の天ぷら予約：当日の一覧（作った・渡したを押してチェック） */
+.tenprog{display:flex;gap:14px;font-weight:700;margin:4px 0 8px} .tenprog .ok{color:var(--ok)}
+.tenrow{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.tenrow .grow{flex:1;min-width:0}
+.tenrow .tm{flex:none;width:56px;font-size:20px;font-weight:800;line-height:1.2}
+.tenrow .its{font-weight:700;margin:3px 0}
+.tenrow .cks{display:flex;gap:6px;flex:none}
+.tenck{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:48px;font-size:11px;color:var(--muted);background:none;border:0;padding:0;cursor:pointer}
+.tenck .ck{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.tenrow.given{opacity:.45}
 .cleanrow .done{color:var(--ok);font-weight:700}
 .cleanrow .btns{display:flex;gap:6px;flex:none}
 .cedit{display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -423,6 +433,8 @@ function applyLoad(d, since){
   S.praise = d.praise || {};
   S.todo = d.todo || {};
   S.ten = d.ten || null;
+  for(const k of Object.keys(tenPend)) if(tenPend[k].seq <= since) delete tenPend[k];
+  tenApply();
   S.job = {...(d.job || {})};
   for(const id of Object.keys(goneJob)){ if(goneJob[id] > since) delete S.job[id]; else delete goneJob[id]; }
   const sh = {...(d.shifts || {})};
@@ -1240,25 +1252,46 @@ function viewJob(){
   ${jobBoardCard()}`;
 }
 // 大晦日の天ぷら予約（予約ページから入った分。今の店の分だけ、受取時間の順）
+// 作ったら「作った」、お客さんに渡したら「渡した」を押す（もう一度押すと外れる）。渡した分は下に回して薄くする
 function tenCard(){
   if(!S.ten) return '';
   const nm = storeName(curStore()), k = ['高岡', '小杉'].find(x => nm.includes(x));
   if(!k) return '';
-  const list = S.ten.filter(o => String(o.store).includes(k)).sort((a, b) => String(a.time).localeCompare(String(b.time)) || a.no - b.no);
-  const sum = {};
-  list.forEach(o => (o.items || []).forEach(([n, c]) => { sum[n] = (sum[n] || 0) + Number(c); }));
+  const all = S.ten.filter(o => String(o.store).includes(k));
+  const list = [...all].sort((a, b) => (!!a.given - !!b.given) || String(a.time).localeCompare(String(b.time)) || a.no - b.no);
+  const sum = {}, left = {};
+  all.forEach(o => (o.items || []).forEach(([n, c]) => { sum[n] = (sum[n] || 0) + Number(c); if(!o.made) left[n] = (left[n] || 0) + Number(c); }));
   const yen = n => Number(n).toLocaleString('ja-JP') + '円';
-  const rows = list.map(o => `<div class="li"><div class="grow">
-      <b class="num">${esc(o.time)}</b>　No.${esc(String(o.no).padStart(3, '0'))}　<b>${esc(o.name)} 様</b>　<span class="muted">${esc(o.method)}</span>
-      <div>${(o.items || []).map(([n, c]) => esc(n) + ' ×' + c).join('　')}</div>
-      <div class="muted num">${yen(o.total)}${o.coupon ? '　🎁かけ小無料券を渡す' : ''}　☎ ${esc(o.tel)}</div>
-      ${o.memo ? `<div class="muted">ご要望：${esc(o.memo)}</div>` : ''}</div></div>`).join('');
+  const items = m => Object.entries(m).map(([n, c]) => esc(n) + ' ×' + c).join('　');
+  const made = all.filter(o => o.made).length, given = all.filter(o => o.given).length;
+  const ck = (o, f, label) => `<button class="tenck" data-act="tenck" data-no="${o.no}" data-f="${f}" aria-pressed="${!!o[f]}" aria-label="No.${o.no} ${label}"><span class="ck ${o[f] ? 'on' : ''}">✓</span>${label}${o[f] ? `<span class="num">${esc(o[f])}</span>` : ''}</button>`;
+  const rows = list.map(o => `<div class="tenrow${o.given ? ' given' : ''}">
+      <div class="tm num">${esc(o.time)}</div>
+      <div class="grow"><b>${esc(o.name)} 様</b>　<span class="muted num">No.${String(o.no).padStart(3, '0')}・${esc(o.method)}</span>
+        <div class="its">${(o.items || []).map(([n, c]) => esc(n) + ' ×' + c).join('　')}</div>
+        <div class="muted num">${yen(o.total)}${o.coupon ? '　🎁かけ小無料券を渡す' : ''}　☎ ${esc(o.tel)}</div>
+        ${o.memo ? `<div class="muted">ご要望：${esc(o.memo)}</div>` : ''}</div>
+      <div class="cks">${ck(o, 'made', '作った')}${ck(o, 'given', '渡した')}</div></div>`).join('');
+  const open = S.tenOpen ?? (dayStr(0) >= '2026-12-31');
   return `<section class="card">
-    <div class="row between"><h2>大晦日 天ぷら予約</h2><span class="pill short num">${list.length}件</span></div>
-    <p class="muted">12/31（木）お受け取りの、予約ページから入った分です（入ってから数分で出ます）。電話・店頭の予約は入っていません。</p>
-    ${list.length ? `<p><b>合計</b>　${Object.entries(sum).map(([n, c]) => esc(n) + ' ×' + c).join('　')}</p>
-    <details ${S.tenOpen ? 'open' : ''} ontoggle="S.tenOpen = this.open"><summary>予約の一覧を見る（受取時間の順）</summary><div class="list">${rows}</div></details>` : '<p class="muted">まだ予約はありません。</p>'}
+    <div class="row between"><h2>大晦日 天ぷら予約</h2><span class="pill short num">${all.length}件</span></div>
+    <p class="muted">12/31（木）お受け取りの、予約ページから入った分です（入ってから数分で出ます）。電話・店頭の予約は入っていません。作ったら「作った」、渡したら「渡した」を押してください（もう一度押すと外れます）。</p>
+    ${all.length ? `<div class="tenprog num"><span class="${made === all.length ? 'ok' : ''}">作った ${made}／${all.length}</span><span class="${given === all.length ? 'ok' : ''}">渡した ${given}／${all.length}</span></div>
+    <p><b>合計</b>　${items(sum)}</p>
+    ${made && made < all.length ? `<p><b>まだ作っていない分</b>　${items(left)}</p>` : ''}
+    <details ${open ? 'open' : ''} ontoggle="S.tenOpen = this.open"><summary>予約の一覧（受取時間の順・渡した分は下）</summary><div class="list">${rows}</div></details>` : '<p class="muted">まだ予約はありません。</p>'}
   </section>`;
+}
+const tenPend = {};
+function tenApply(){ (S.ten || []).forEach(o => ['made', 'given'].forEach(f => { const p = tenPend[o.no + ':' + f]; if(p) o[f] = p.v; })); }
+async function tenCheck(no, f){
+  const o = (S.ten || []).find(x => x.no === no);
+  if(!o || !['made', 'given'].includes(f)) return;
+  const k = no + ':' + f, old = o[f], on = !old;
+  const now = new Date(), v = on ? String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') : '';
+  tenPend[k] = {v, seq:Infinity}; tenApply(); render();
+  try{ await api('tenCheck', {no, field:f, on}); tenPend[k].seq = ++wseq; }
+  catch(e){ delete tenPend[k]; o[f] = old; render(); toast(saveErr(e) || '保存できませんでした。もう一度押してください'); }
 }
 // 書きかけの内容を、割り振ることに足す（同じものは2つにしない）
 function plusJob(){
@@ -1867,6 +1900,7 @@ document.addEventListener('click', async ev => {
   else if(a === 'jobhistdel') delJobHist(b.dataset.t);
   else if(a === 'jobday'){ S.jobDay = b.dataset.d; render(); }
   else if(a === 'jobdone') doneJob(b.dataset.id, true);
+  else if(a === 'tenck') tenCheck(Number(b.dataset.no), b.dataset.f);
   else if(a === 'jobcancel'){ if(confirmTwice('job' + b.dataset.id)) doneJob(b.dataset.id, false); }
   else if(a === 'prsend') sendPraise();
   else if(a === 'predit'){ S.prDraft = {to:S.praise.sent?.to || '', text:S.praise.sent?.text || '', edit:true}; render(); }
