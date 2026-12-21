@@ -94,6 +94,14 @@ main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px;
 .tenpc{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 .tenpc span{border:1px solid var(--line);border-radius:8px;padding:4px 9px;font-weight:700;white-space:nowrap}
 .tenpc span b{font-size:1.15em;margin-left:3px}
+.tensrc{display:inline-block;font-size:11px;font-weight:700;background:#fff1c2;color:#7a5a00;border-radius:6px;padding:1px 6px;margin-left:4px}
+.tenx{font-size:12px;color:var(--muted);background:none;border:0;padding:4px 0;text-decoration:underline;cursor:pointer}
+.tfrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.tfrow .grow{flex:1;min-width:0} .tfrow .pr{font-size:12px;color:var(--muted)}
+.tfrow .q{width:2.2em;text-align:center;font-size:20px;font-weight:800}
+.tfrow .pm{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;font-size:22px;font-weight:700;cursor:pointer}
+.tfrow.on{background:#fff8e0}
+.tfsum{position:sticky;bottom:0;background:var(--card,#fff);padding:8px 0;font-weight:800;font-size:18px;border-top:2px solid var(--line)}
 .tenset{font-size:13px;margin:3px 0;padding:3px 8px;border-left:3px solid var(--line);line-height:1.5}
 .cleanrow .done{color:var(--ok);font-weight:700}
 .cleanrow .btns{display:flex;gap:6px;flex:none}
@@ -1305,24 +1313,83 @@ function tenCard(){
   const ck = (o, f, label) => `<button class="tenck" data-act="tenck" data-no="${o.no}" data-f="${f}" aria-pressed="${!!o[f]}" aria-label="No.${o.no} ${label}"><span class="ck ${o[f] ? 'on' : ''}">✓</span>${label}${o[f] ? `<span class="num">${esc(o[f])}</span>` : ''}</button>`;
   const rows = list.map(o => `<div class="tenrow${o.given ? ' given' : ''}">
       <div class="tm num">${esc(o.time)}</div>
-      <div class="grow"><b>${esc(o.name)} 様</b>　<span class="muted num">No.${String(o.no).padStart(3, '0')}・${esc(o.method)}</span>
+      <div class="grow"><b>${esc(o.name)} 様</b>　<span class="muted num">No.${String(o.no).padStart(3, '0')}・${esc(o.method)}</span>${o.src ? `<span class="tensrc">📞電話・店頭${o.by ? '（' + esc(o.by) + '）' : ''}</span>` : ''}
         <div class="its">${(o.items || []).map(([n, c]) => esc(n) + ' ×' + c).join('　')}</div>
         ${tenSetLines(o, k).map(([a, b]) => `<div class="tenset num"><b>${esc(a)}</b> → ${esc(b)}</div>`).join('')}
         <div class="muted num">${yen(o.total)}${o.coupon ? '　🎁かけ小無料券を渡す' : ''}　☎ ${esc(o.tel)}</div>
-        ${o.memo ? `<div class="muted">ご要望：${esc(o.memo)}</div>` : ''}</div>
+        ${o.memo ? `<div class="muted">ご要望：${esc(o.memo)}</div>` : ''}
+        ${o.no >= 501 && !o.made && !o.given ? `<button class="tenx" data-act="tencancel" data-no="${o.no}">入れ間違えたので取り消す</button>` : ''}</div>
       <div class="cks">${ck(o, 'made', '作った')}${ck(o, 'given', '渡した')}</div></div>`).join('');
   const open = S.tenOpen ?? (dayStr(0) >= '2026-12-31');
   return `<section class="card">
     <div class="row between"><h2>大晦日 天ぷら予約</h2><span class="pill short num">${all.length}件</span></div>
-    <p class="muted">12/31（木）お受け取りの、予約ページから入った分です（入ってから数分で出ます）。電話・店頭の予約は入っていません。作ったら「作った」、渡したら「渡した」を押してください（もう一度押すと外れます）。</p>
+    <p class="muted">12/31（木）お受け取りの予約です。ネット予約は入ってから数分で出ます。電話・店頭で受けた予約は、下の「電話・店頭の予約を入れる」で入れてください。作ったら「作った」、渡したら「渡した」を押してください（もう一度押すと外れます）。</p>
     ${all.length ? `<div class="tenprog num"><span class="${made === all.length ? 'ok' : ''}">作った ${made}／${all.length}</span><span class="${given === all.length ? 'ok' : ''}">渡した ${given}／${all.length}</span></div>
     <p><b>ご注文の合計</b>　${items(sum)}</p>
     <p style="margin-bottom:0"><b>${made ? 'まだ作っていない分' : '作る天ぷらの数'}</b>　<span class="muted">盛り合わせも中身に分けた数</span></p>
     ${made < all.length ? chips(tenPieces(all.filter(o => !o.made), k)) : '<p class="muted">全部作りました。</p>'}
     <details ${open ? 'open' : ''} ontoggle="S.tenOpen = this.open"><summary>予約の一覧（受取時間の順・渡した分は下）</summary><div class="list">${rows}</div></details>` : '<p class="muted">まだ予約はありません。</p>'}
+    <button class="btn primary block" data-act="tenadd" style="margin-top:10px">📞 電話・店頭の予約を入れる</button>
     <button class="btn block" data-act="tenprint" style="margin-top:10px">${isPhone() ? '受け渡し表をPDFにする（A4横・印刷用）' : '受け渡し表を印刷（A4横）'}</button>
     <p class="muted">今の予約を受取時間の順に並べた表です。最後の紙に、電話・店頭の予約を書き足す空欄が付きます。</p>
   </section>`;
+}
+// 電話・店頭の予約を入れる画面（値段は予約ページと同じ。早割はネット予約だけなので付けない）
+const TEN_MENU = [['盛り合わせ 松', 2580, '3～4人前'], ['盛り合わせ 竹', 1680, '2～3人前'], ['盛り合わせ 梅', 980, '1～2人前'], ['海老天5個盛り', 1100, ''],
+  ['海老天', 240], ['とり天', 170], ['野菜かき揚げ', 190], ['イカ天', 170], ['げそ天', 200], ['ちくわ天', 150], ['なす天', 150], ['かぼちゃ天', 150],
+  ['さつまいも天', 150], ['舞茸天', 150], ['れんこん天', 150], ['煮玉子天', 150], ['昆布のかき揚げ', 160], ['いりこ揚げ', 180],
+  ['白身フライ', 170], ['メンチカツ', 170], ['でっかいコロッケ', 170], ['自慢のかけだし', 150, '人前']];
+const TEN_METHODS = {'高岡':['店内のレジ', 'ドライブスルー'], '小杉':['店頭カウンター']}, TEN_NASHI = {'高岡':[], '小杉':['げそ天', 'かぼちゃ天']};
+const tenStoreKey = () => ['高岡', '小杉'].find(x => storeName(curStore()).includes(x));
+function tenAddForm(){
+  if(!S.isOwner && !S.me){ toast('先に、あなたの名前を選んでください'); return; }
+  const k = tenStoreKey();
+  if(!k) return;
+  S.tfq = {};
+  const times = []; for(let m = 660; m <= 1020; m += 15) times.push(Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'));
+  const menu = TEN_MENU.filter(([n]) => !TEN_NASHI[k].includes(n));
+  openSheet(`<h2>電話・店頭の予約を入れる</h2><p class="muted">${esc(storeName(curStore()))}・12/31（木）お受け取り</p>
+    <div class="field"><label for="tfName">お名前</label><input id="tfName" autocomplete="off" placeholder="例）中野"></div>
+    <div class="field"><label for="tfTel">電話番号（店頭で聞けなければ空でOK）</label><input id="tfTel" type="tel" inputmode="tel" autocomplete="off"></div>
+    <div class="row" style="gap:8px"><div class="field" style="flex:1"><label for="tfTime">受取時間</label><select id="tfTime"><option value="">選ぶ</option>${times.map(t => `<option>${t}</option>`).join('')}</select></div>
+    <div class="field" style="flex:1"><label for="tfMethod">受取方法</label><select id="tfMethod">${TEN_METHODS[k].map(m => `<option>${m}</option>`).join('')}</select></div></div>
+    <h3 style="margin:12px 0 4px">ご注文</h3>
+    ${menu.map(([n, p, sub]) => `<div class="tfrow" data-row="${esc(n)}"><div class="grow"><b>${esc(n)}</b> <span class="pr num">${p.toLocaleString('ja-JP')}円${sub ? '・' + sub : ''}</span>${tenParts(n, k) && n !== '海老天5個盛り' ? `<div class="pr">${tenParts(n, k).map(([a, b]) => a + (b > 1 ? b : '')).join('・')}</div>` : ''}</div>
+      <button class="pm" data-act="tfq" data-k="${esc(n)}" data-d="-1" aria-label="${esc(n)}を1つ減らす">−</button><span class="q num" data-q="${esc(n)}">0</span><button class="pm" data-act="tfq" data-k="${esc(n)}" data-d="1" aria-label="${esc(n)}を1つ増やす">＋</button></div>`).join('')}
+    <div class="field" style="margin-top:10px"><label for="tfMemo">ご要望・メモ（任意）</label><textarea id="tfMemo" placeholder="例）15分くらい遅れるかも"></textarea></div>
+    <div class="tfsum num" id="tfSum">合計 0円</div>
+    <button class="btn primary block" data-act="tenaddsave">この内容で入れる</button>`);
+}
+function tenFormQty(n, d){
+  const v = Math.max(0, Math.min(99, (S.tfq[n] || 0) + d));
+  S.tfq[n] = v;
+  const q = [...document.querySelectorAll('[data-q]')].find(e => e.dataset.q === n); if(q) q.textContent = v;
+  const r = [...document.querySelectorAll('[data-row]')].find(e => e.dataset.row === n); if(r) r.classList.toggle('on', v > 0);
+  const total = TEN_MENU.reduce((t, [m, p]) => t + p * (S.tfq[m] || 0), 0);
+  $('#tfSum').textContent = '合計 ' + total.toLocaleString('ja-JP') + '円' + (total >= 5000 ? '（かけ小無料券を渡す）' : '');
+}
+async function tenAddSave(){
+  if(S.sending) return;
+  const k = tenStoreKey(), name = $('#tfName').value.trim(), tel = $('#tfTel').value.trim(), time = $('#tfTime').value, method = $('#tfMethod').value, memo = $('#tfMemo').value.trim();
+  const qty = Object.fromEntries(Object.entries(S.tfq || {}).filter(([, v]) => v > 0));
+  if(!name){ toast('お名前を入れてください'); $('#tfName').focus(); return; }
+  if(!time){ toast('受取時間を選んでください'); $('#tfTime').focus(); return; }
+  if(!Object.keys(qty).length){ toast('ご注文を1つ以上入れてください'); return; }
+  S.sending = true;
+  try{
+    const r = await api('tenAdd', {store:curStore().id, name, tel, time, method, memo, qty, by:S.isOwner ? '' : S.me});
+    (S.ten = S.ten || []).push({no:r.no, name, tel, time, method, total:r.total, coupon:r.coupon, memo, store:storeName(curStore()),
+      items:TEN_MENU.filter(([n]) => qty[n]).map(([n]) => [n, qty[n]]), made:'', given:'', src:'電話・店頭', by:S.isOwner ? '店長' : (S.staff[S.me] || {}).name || ''});
+    closeSheet(); render();
+    toast(`No.${r.no} で入れました（${r.total.toLocaleString('ja-JP')}円${r.coupon ? '・かけ小無料券' : ''}）`);
+  }catch(e){ toast(e.code && !/^[a-z_]+$/.test(e.code) ? e.code : (saveErr(e) || '入れられませんでした。もう一度押してください')); }
+  S.sending = false;
+}
+async function tenCancel(no){
+  const o = (S.ten || []).find(x => x.no === no);
+  if(!o || !confirm(`No.${no} ${o.name} 様の予約を取り消しますか？`)) return;
+  try{ await api('tenCancel', {no}); S.ten = S.ten.filter(x => x.no !== no); render(); toast(`No.${no} を取り消しました`); }
+  catch(e){ toast(saveErr(e) || '取り消せませんでした'); }
 }
 // 印刷用の受け渡し表：紙ごとの中身（1枚10件（盛り合わせの中身で行が伸びる分の余白）。最後の紙は空欄で埋める。空欄が3行より少なければもう1枚）
 const TEN_PER = 10;
@@ -1993,6 +2060,10 @@ document.addEventListener('click', async ev => {
   else if(a === 'jobdone') doneJob(b.dataset.id, true);
   else if(a === 'tenck') tenCheck(Number(b.dataset.no), b.dataset.f);
   else if(a === 'tenprint') tenPrint();
+  else if(a === 'tenadd') tenAddForm();
+  else if(a === 'tfq') tenFormQty(b.dataset.k, Number(b.dataset.d));
+  else if(a === 'tenaddsave') tenAddSave();
+  else if(a === 'tencancel') tenCancel(Number(b.dataset.no));
   else if(a === 'jobcancel'){ if(confirmTwice('job' + b.dataset.id)) doneJob(b.dataset.id, false); }
   else if(a === 'prsend') sendPraise();
   else if(a === 'predit'){ S.prDraft = {to:S.praise.sent?.to || '', text:S.praise.sent?.text || '', edit:true}; render(); }
